@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页翻译器
 // @description  微软/谷歌/腾讯/DeepSeek四引擎翻译，支持双语对照翻译，支持划词翻译。
-// @version      12.0
+// @version      12.3.0
 // @match        *://*/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_addStyle
@@ -15,44 +15,44 @@
 // @connect      api.deepseek.com
 // @run-at       document-idle
 // @namespace    https://greasyfork.org/users/452911
+// @downloadURL https://update.greasyfork.org/scripts/573432/%E7%BD%91%E9%A1%B5%E7%BF%BB%E8%AF%91%E5%99%A8.user.js
+// @updateURL https://update.greasyfork.org/scripts/573432/%E7%BD%91%E9%A1%B5%E7%BF%BB%E8%AF%91%E5%99%A8.meta.js
 // ==/UserScript==
- 
+
 (async () => {
   'use strict';
- 
+
   try {
     if (document.contentType === 'application/xml') return;
   } catch (_) {}
- 
+
   // ══════════ 元素检查：命中 Cloudflare 验证页则跳过 ══════════
   const CF_SELECTOR = "a.visited-link-color-fixed[rel='noopener noreferrer'][href^='https://www.cloudflare.com']";
   if (document.querySelector(CF_SELECTOR)) {
     console.log('[网页翻译器] 检测到 Cloudflare 页面元素，脚本已跳过执行');
     return;
   }
- 
+
   const deviceLang = (navigator.language || navigator.userLanguage || 'zh-CN').split('-')[0];
- 
+
   const [
-    _engine, _targetLang, _autoMode, _excludedHosts, _displayMode, _pos,
-    _forceTranslate, _enableSelection, _interactionMode, _lastTransMode,
+    _engine, _targetLang, _autoMode, _displayMode, _pos,
+    _forceTranslate, _enableSelection, _lastTransMode,
     _snapOffset, _dsKey, _dsModel
   ] = await Promise.all([
     GM_getValue('engine', 'microsoft'),
     GM_getValue('targetLang', deviceLang === 'zh' ? 'zh-CN' : deviceLang),
     GM_getValue('autoMode', true),
-    GM_getValue('excludedHosts', '[]'),
     GM_getValue('displayMode', 'translated'),
     GM_getValue('uiPos', JSON.stringify({ right: 20, bottom: 20 })),
     GM_getValue('forceTranslate', false),
     GM_getValue('enableSelection', true),
-    GM_getValue('interactionMode', 'classic'),
     GM_getValue('lastTransMode', 'translated'),
     GM_getValue('snapOffset', -21),
     GM_getValue('deepseekApiKey', ''),
     GM_getValue('deepseekModel', 'deepseek-chat')
   ]);
- 
+
   // ══════════ Trusted Types 安全辅助 ══════════
   const safeDOM = {
     _policy: null, _policyTried: false,
@@ -87,7 +87,7 @@
     },
     clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
   };
- 
+
   const ALL_LANGUAGES = {
     "zh-CN": "中文（简体）", "zh-TW": "中文（繁體）", "en": "English", "ja": "日本語",
     "ko": "한국어", "fr": "Français", "de": "Deutsch", "es": "Español", "ru": "Русский",
@@ -151,7 +151,7 @@
     "tcy": "ತುಳು", "vec": "Vèneto", "war": "Winaray", "wo": "Wolof",
     "zap": "Zapotec", "ms-Latn": "Malay (Latin)"
   };
- 
+
   const LANG_GROUPS = {
     "常用": ["zh-CN","zh-TW","en","ja","ko","fr","de","es","ru","pt","ar","th","vi","it","tr","id"],
     "欧洲": ["nl","pl","uk","cs","sk","hu","ro","bg","hr","sr","sl","lt","lv","et","fi","sv","da","no","is","el","be","bs","ca","gl","eu","mt","cy","ga","gd","lb","af","eo","la","co","fy","fo","br","oc","sc","scn","szl","fur","lij","lmo","li","vec","ltg","dsb","hsb","gv","se"],
@@ -160,7 +160,7 @@
     "美洲/大洋洲": ["pt-PT","fr-CA","ht","qu","gn","ay","haw","sm","mi","fj","mh","ch","chk","jam","nhe","mam","kek","pap","hrx","ikt","iu","iu-Latn","kl"],
     "其他": ["ab","av","ba","bua","ce","cv","crh","kv","chm","mrj","os","rom","nqo","aa","bal","cnh","kr","prs","pa-Arab","sd","ckb","ku","he"]
   };
- 
+
   const Utils = {
     escapeHTML(t) {
       const d = document.createElement('div');
@@ -179,26 +179,26 @@
       return (text || '').replace(/[\s\u200b\u200c\u200d\ufeff]+/g, '');
     }
   };
- 
+
   function gmFetch(opts) {
     return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({ timeout: 20000, ...opts, onload: resolve, onerror: reject, ontimeout: reject });
     });
   }
- 
+
   // ══════════ ★ 原文存储 ★ ══════════
   const originalTextMap = new WeakMap();
   const originalPlaceholderMap = new WeakMap();
   const translatedNodes = new Set();
   const translatedPlaceholders = new Set();
- 
+
   // ══════════ 持久化缓存 ══════════
   const CACHE_KEY = 'translationCache';
   const MAX_CACHE = 5000;
   const cache = new Map();
   let _cacheDirty = false;
   let _cacheSaveTimer = null;
- 
+
   (function loadCache() {
     try {
       const raw = GM_getValue(CACHE_KEY, '');
@@ -217,7 +217,7 @@
       }
     } catch (e) { console.warn('[翻译缓存] 恢复失败:', e); }
   })();
- 
+
   function scheduleSaveCache() {
     _cacheDirty = true;
     if (_cacheSaveTimer) return;
@@ -232,13 +232,13 @@
       } catch (e) {}
     }, 1500);
   }
- 
+
   function cacheGet(t) {
     const it = cache.get(t);
     if (it && typeof it === 'object') return it.v;
     return it;
   }
- 
+
   function cacheSet(t, v) {
     if (!Utils.isValidTranslation(v)) return;
     if (cache.size >= MAX_CACHE) {
@@ -249,7 +249,7 @@
     cache.set(t, { v, t: Date.now() });
     scheduleSaveCache();
   }
- 
+
   function clearCache() {
     cache.clear();
     _cacheDirty = false;
@@ -257,7 +257,7 @@
     try { GM_setValue(CACHE_KEY, ''); } catch (e) {}
     console.log('[翻译缓存] 已清空');
   }
- 
+
   window.addEventListener('beforeunload', () => {
     if (_cacheDirty) {
       try {
@@ -267,7 +267,7 @@
       } catch (e) {}
     }
   });
- 
+
   // ══════════ 鼠标/触摸最后位置（划词 tooltip 兜底用）══════════
   let _lastMouseX = window.innerWidth / 2;
   let _lastMouseY = window.innerHeight / 2;
@@ -281,7 +281,7 @@
       _lastMouseY = e.touches[0].clientY;
     }
   }, { passive: true, capture: true });
- 
+
   // ══════════ Google Auth ══════════
   const GoogleHelper_v2 = {
     _lastRequestAuthTime: null, _translateAuth: null, _authNotFound: false, _authPromise: null,
@@ -304,7 +304,7 @@
           else d.setMinutes(d.getMinutes() - 1);
           if (d.getTime() > this._lastRequestAuthTime) needUpdate = true;
         } else needUpdate = true;
- 
+
         if (needUpdate) {
           this._lastRequestAuthTime = Date.now();
           const altKey = this._getAlternativeKey();
@@ -332,7 +332,7 @@
       return await this._authPromise;
     }
   };
- 
+
   const GoogleHelper = {
     googleTranslateTKK: "448487.932609646",
     shiftLeftOrRightThenSumOrXor(num, optString) {
@@ -379,7 +379,7 @@
       return n.toString() + "." + (n ^ tkkIdx);
     }
   };
- 
+
   // ══════════ 微软引擎 ══════════
   const MicrosoftHelper = {
     name: 'Microsoft',
@@ -458,7 +458,7 @@
       });
     }
   };
- 
+
   // ══════════ Google 引擎 ══════════
   const GoogleEngine_v2 = {
     name: 'Google (v2)',
@@ -547,7 +547,7 @@
       throw new Error('v2 batch empty');
     }
   };
- 
+
   const GoogleEngine_legacy = {
     name: 'Google (Legacy)',
     async translate(text, toLang) {
@@ -571,7 +571,7 @@
       return data[0].filter(s => s && s[0]).map(s => s[0]).join('');
     }
   };
- 
+
   const GoogleEngine = {
     name: 'Google (Auto)',
     async translate(text, toLang) {
@@ -590,7 +590,7 @@
       }
     }
   };
- 
+
   // ══════════ 腾讯引擎 ══════════
   const TencentHelper = {
     name: 'Tencent',
@@ -631,25 +631,76 @@
       return JSON.parse(r.responseText).auto_translation;
     }
   };
- 
-  // ══════════ DeepSeek 引擎 ══════════
+
+  // ══════════ DeepSeek 引擎（修复保存问题） ══════════
   const DeepSeekHelper = {
     name: 'DeepSeek',
     _apiKey: _dsKey, _model: _dsModel,
     _reloadConfig() {
       this._apiKey = GM_getValue('deepseekApiKey', '');
       this._model = GM_getValue('deepseekModel', 'deepseek-chat');
+      return { apiKey: this._apiKey, model: this._model };
     },
+    // ★ 修复：保存时立即回读校验，返回真实结果
     _saveConfig(apiKey, model) {
-      this._apiKey = apiKey; this._model = model;
-      GM_setValue('deepseekApiKey', apiKey);
-      GM_setValue('deepseekModel', model);
+      let writeOk = true;
+      try {
+        GM_setValue('deepseekApiKey', apiKey);
+        GM_setValue('deepseekModel', model);
+      } catch (e) {
+        writeOk = false;
+        console.error('[DeepSeek] 保存失败:', e);
+      }
+      this._apiKey = apiKey;
+      this._model = model;
+
+      let readKey = '', readModel = '';
+      try {
+        readKey = GM_getValue('deepseekApiKey', '');
+        readModel = GM_getValue('deepseekModel', 'deepseek-chat');
+      } catch (e) {
+        return { success: false, message: '回读失败: ' + e.message, apiKey, model };
+      }
+      const success = writeOk && readKey === apiKey && readModel === model;
+      return {
+        success,
+        message: success ? '保存成功' : `写入=${writeOk ? 'OK' : '失败'}, 回读Key=${readKey ? readKey.slice(0,6)+'...' : '(空)'}`,
+        apiKey, model, readKey, readModel
+      };
     },
     isConfigured() { this._reloadConfig(); return !!(this._apiKey && this._apiKey.trim()); },
     _getLangName(langCode) { return ALL_LANGUAGES[langCode] || langCode; },
     _buildSystemPrompt(toLang) {
       const langName = this._getLangName(toLang);
       return `你是一个专业的翻译引擎。请将用户输入的文本翻译成${langName}。要求：\n1. 只输出翻译结果，不要添加任何解释、注释或额外内容。\n2. 保持原文的格式、换行和标点符号。\n3. 准确传达原文的含义和语气。\n4. 如果是专有名词或技术术语，保留原文或使用最通用的译法。\n5. 不要翻译代码、URL、邮箱地址等不需要翻译的内容。`;
+    },
+    // ★ 新增：测试连接
+    async testConnection(apiKey, model) {
+      const key = (apiKey || '').trim();
+      if (!key) throw new Error('API Key 为空');
+      return new Promise((resolve, reject) => {
+        GM_xmlhttpRequest({
+          method: 'POST',
+          url: 'https://api.deepseek.com/chat/completions',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` },
+          data: JSON.stringify({
+            model: model || 'deepseek-chat',
+            messages: [{ role: 'user', content: 'hi' }],
+            temperature: 0, max_tokens: 5, stream: false
+          }),
+          timeout: 20000,
+          onload: (res) => {
+            if (res.status >= 200 && res.status < 300) resolve(true);
+            else {
+              let msg = `HTTP ${res.status}`;
+              try { const j = JSON.parse(res.responseText); if (j.error?.message) msg += ': ' + j.error.message; } catch (_) {}
+              reject(new Error(msg));
+            }
+          },
+          ontimeout: () => reject(new Error('超时')),
+          onerror: () => reject(new Error('网络连接失败'))
+        });
+      });
     },
     async translate(text, toLang) {
       this._reloadConfig();
@@ -757,10 +808,10 @@
       return results;
     }
   };
- 
+
   const VALID_ENGINES = ['microsoft', 'tencent', 'google', 'google_v2', 'google_legacy', 'deepseek'];
   const DEFAULT_ENGINE = 'microsoft';
- 
+
   const Engine = {
     microsoft: MicrosoftHelper,
     tencent: TencentHelper,
@@ -769,48 +820,29 @@
     google_legacy: GoogleEngine_legacy,
     deepseek: DeepSeekHelper
   };
- 
+
   let currentEngine = _engine;
   if (!VALID_ENGINES.includes(currentEngine)) {
     currentEngine = DEFAULT_ENGINE;
     GM_setValue('engine', DEFAULT_ENGINE);
   }
- 
+
   let targetLang = _targetLang;
   let autoMode = _autoMode;
-  let excludedHosts = JSON.parse(_excludedHosts);
   let displayMode = _displayMode;
   let uiPos = JSON.parse(_pos);
   let forceTranslate = _forceTranslate;
   let enableSelection = _enableSelection;
- 
-  let interactionMode = (
-    _interactionMode === 'quick' || _interactionMode === 'classic' || _interactionMode === 'hidden'
-  ) ? _interactionMode : 'classic';
- 
+
   let lastTransMode = (_lastTransMode === 'bilingual' || _lastTransMode === 'translated')
     ? _lastTransMode : 'translated';
- 
+
   let snapOffset = Number(_snapOffset) || -21;
- 
-  const LONG_PRESS_MS = 500;
+
   const DRAG_START_PX = 5;
-  const LONG_PRESS_CANCEL_PX = 14;
-  const FOUR_FINGER_LONG_PRESS_MS = 800;
-  const FINGER_MOVE_THRESHOLD = 30;
- 
+
   function haptic(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) {} }
- 
-  if (excludedHosts.includes(location.host)) {
-    GM_registerMenuCommand('✅ 在此网站重新启用翻译', () => {
-      const idx = excludedHosts.indexOf(location.host);
-      if (idx > -1) excludedHosts.splice(idx, 1);
-      GM_setValue('excludedHosts', JSON.stringify(excludedHosts));
-      location.reload();
-    });
-    return;
-  }
- 
+
   // ══════════ 语言检测 ══════════
   const _langRegex = {};
   function getLangRegex(lang) {
@@ -827,7 +859,7 @@
     _langRegex[lang] = patterns[lang] || null;
     return _langRegex[lang];
   }
- 
+
   function isTargetLang(text) {
     if (!text || !text.trim()) return true;
     if (forceTranslate) return false;
@@ -837,7 +869,7 @@
     const re = getLangRegex(lang);
     return re ? re.test(t) : false;
   }
- 
+
   // ══════════ 翻译核心 ══════════
   async function translate(text) {
     if (!text || !text.trim()) return null;
@@ -865,7 +897,7 @@
     }
     return null;
   }
- 
+
   async function batchTranslate(texts) {
     const results = new Array(texts.length).fill(null);
     const uncached = [], uncachedIdx = [];
@@ -918,11 +950,11 @@
     }
     return results;
   }
- 
+
   // ══════════ 跳过判断 ══════════
   const SKIP_TAGS = /^(script|style|code|pre|svg|math|noscript|iframe|canvas|video|audio|img|br|hr|input|select|option|textarea)$/i;
   const SKIP_CLASS = /translate-ui|notranslate|katex|mathjax/i;
- 
+
   function shouldSkip(node) {
     if (!node) return true;
     if (node.nodeType === Node.ELEMENT_NODE) {
@@ -934,14 +966,14 @@
     }
     return false;
   }
- 
+
   // ══════════ 标题翻译 ══════════
   let _originalTitle = null;
   let _translatedTitle = null;
   let _isUpdatingTitle = false;
   let _isTranslatingTitle = false;
   let _titleBackup = null;
- 
+
   function saveOriginalTitle() {
     if (_originalTitle === null) { _originalTitle = document.title; _titleBackup = document.title; }
     return _originalTitle;
@@ -986,7 +1018,7 @@
     _translatedTitle = null;
     _isTranslatingTitle = false;
   }
- 
+
   let titleObserver = null;
   function setupTitleObserver() {
     const titleEl = document.querySelector('title');
@@ -1011,18 +1043,15 @@
     });
     titleObserver.observe(titleEl, { childList: true, characterData: true, subtree: true });
   }
- 
+
   // ══════════════════════════════════════════════════════════════
   // ══════════ 划词翻译（完全仿"划词菜单"脚本）══════════
-  // 核心思路：只用一个 selectionchange 监听 + 300ms 防抖 + 不做任何
-  // rect 尺寸/内容过滤。只要 window.getSelection().toString() 有内容
-  // 就立刻在 body 下显示 tooltip。原版划词菜单能弹的地方，这里都能弹。
   // ══════════════════════════════════════════════════════════════
   let selectionTooltip = null;
   let lastSelectionText = '';
-  let hcTimer = null;              // 唯一的防抖定时器
+  let hcTimer = null;
   let _isTranslatingSelection = false;
- 
+
   function createSelectionTooltip() {
     if (selectionTooltip && selectionTooltip.isConnected) return selectionTooltip;
     selectionTooltip = document.createElement('div');
@@ -1031,20 +1060,17 @@
     document.body.appendChild(selectionTooltip);
     return selectionTooltip;
   }
- 
-  // ★ 不做任何 rect 尺寸/位置判断，只要 rect 有值就定位
+
   function positionTooltip(rect) {
     const tooltip = createSelectionTooltip();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
- 
-    // 先显示测量尺寸
+
     tooltip.style.visibility = 'hidden';
     tooltip.style.display = 'block';
     const tw = tooltip.offsetWidth || 300;
     const th = tooltip.offsetHeight || 60;
- 
-    // 完全仿照划词菜单：优先下方，空间不足则上方
+
     let top;
     if (rect.bottom + 12 + th > vh && rect.top - 12 - th >= 0) {
       top = rect.top - th - 100;
@@ -1052,16 +1078,16 @@
       top = rect.bottom + 50;
     }
     top = Math.max(8, Math.min(top, vh - th - 8));
- 
+
     let left = rect.left + rect.width / 2 - tw / 2;
     left = Math.max(8, Math.min(left, vw - tw - 8));
- 
+
     tooltip.style.left = left + 'px';
     tooltip.style.top = top + 'px';
     tooltip.style.visibility = 'visible';
     tooltip.style.opacity = '1';
   }
- 
+
   function renderTooltip(originalText, translatedText, isError) {
     const tooltip = createSelectionTooltip();
     tooltip.textContent = '';
@@ -1081,19 +1107,19 @@
     }
     const dt = translatedText.length > 300 ? translatedText.slice(0, 300) + '...' : translatedText;
     const od = originalText.length > 60 ? originalText.slice(0, 60) + '...' : originalText;
- 
+
     const src = document.createElement('div');
     src.style.cssText = 'font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:4px;';
     src.textContent = od;
- 
+
     const trans = document.createElement('div');
     trans.className = 'tu-trans-text';
     trans.textContent = dt;
- 
+
     tooltip.appendChild(src);
     tooltip.appendChild(trans);
   }
- 
+
   function hideSelectionTooltip() {
     if (hcTimer) { clearTimeout(hcTimer); hcTimer = null; }
     if (selectionTooltip) {
@@ -1101,27 +1127,24 @@
       selectionTooltip.style.opacity = '0';
     }
   }
- 
-  // ★ 唯一入口：selectionchange → 300ms 防抖
+
   function onSelectionChange() {
     if (!enableSelection) return;
- 
+
     clearTimeout(hcTimer);
     hcTimer = setTimeout(() => {
       hcTimer = null;
- 
-      // 1. 取文本（只取 toString().trim()，不做任何过滤）
+
       let text = '';
       try { text = window.getSelection().toString().trim(); } catch (_) { text = ''; }
- 
+
       if (!text) {
         if (selectionTooltip && selectionTooltip.style.display === 'block') {
           selectionTooltip.style.display = 'none';
         }
         return;
       }
- 
-      // 2. 拿 rect（不做尺寸校验；失败就用鼠标坐标兜底）
+
       let rect = null;
       try {
         const selection = window.getSelection();
@@ -1134,7 +1157,7 @@
           }
         }
       } catch (_) {}
- 
+
       if (!rect || (rect.width === 0 && rect.height === 0 && rect.top === 0 && rect.left === 0)) {
         rect = {
           left: _lastMouseX, top: _lastMouseY,
@@ -1142,31 +1165,27 @@
           width: 0, height: 0
         };
       }
- 
-      // 3. 同一文本：仅更新位置
+
       if (text === lastSelectionText && selectionTooltip && selectionTooltip.style.display === 'block') {
         positionTooltip(rect);
         return;
       }
       lastSelectionText = text;
- 
-      // 4. 立即显示"翻译中..."并定位
+
       renderTooltip(text, null, false);
       positionTooltip(rect);
- 
-      // 5. 异步翻译（★ 不做 isTargetLang 拦截，全交给引擎）
+
       _isTranslatingSelection = true;
       (async () => {
         try {
           const translated = await translate(text);
           let current = '';
           try { current = window.getSelection().toString().trim(); } catch (_) {}
-          if (current !== text) return;   // 选区已变，不渲染
+          if (current !== text) return;
           if (translated && Utils.isValidTranslation(translated) && translated !== text) {
             renderTooltip(text, translated, false);
             positionTooltip(rect);
           } else {
-            // 译文和原文相同（例如同一语言）→ 直接隐藏，避免闪
             hideSelectionTooltip();
           }
         } catch (e) {
@@ -1178,11 +1197,10 @@
       })();
     }, 300);
   }
- 
+
   function setupSelectionTranslation() {
     document.addEventListener('selectionchange', onSelectionChange);
- 
-    // 点击/触摸外部 → 隐藏
+
     document.addEventListener('mousedown', function (e) {
       if (selectionTooltip && selectionTooltip.contains(e.target)) return;
       setTimeout(() => {
@@ -1191,7 +1209,7 @@
         if (!t) hideSelectionTooltip();
       }, 100);
     }, true);
- 
+
     document.addEventListener('touchstart', function (e) {
       if (selectionTooltip && selectionTooltip.contains(e.target)) return;
       setTimeout(() => {
@@ -1200,11 +1218,11 @@
         if (!t) hideSelectionTooltip();
       }, 100);
     }, { passive: true, capture: true });
- 
+
     window.addEventListener('scroll', hideSelectionTooltip, { passive: true });
     window.addEventListener('resize', hideSelectionTooltip, { passive: true });
   }
- 
+
   // ══════════ 页面翻译 ══════════
   function collectTextNodes(root) {
     const nodes = [];
@@ -1223,7 +1241,7 @@
     while (walker.nextNode()) nodes.push(walker.currentNode);
     return nodes;
   }
- 
+
   function collectPlaceholders(root) {
     return [...root.querySelectorAll('input[placeholder], textarea[placeholder]')].filter(el => {
       if (el.dataset.translated) return false;
@@ -1233,11 +1251,11 @@
       return true;
     });
   }
- 
+
   let isTranslating = false;
   let pendingRoot = null;
   let translateCounter = 0;
- 
+
   async function translatePage(root) {
     if (displayMode !== 'original' && autoMode) translateDocumentTitle();
     if (isTranslating) { pendingRoot = root || document.body; return; }
@@ -1252,11 +1270,11 @@
         pendingRoot = null;
         iterationCount++;
         if (iterationCount > MAX_ITERATIONS) break;
- 
+
         const textNodes = collectTextNodes(root);
         const placeholders = collectPlaceholders(root);
         if (textNodes.length === 0 && placeholders.length === 0) break;
- 
+
         const allTexts = [];
         const allMeta = [];
         for (let i = 0; i < textNodes.length; i++) {
@@ -1267,24 +1285,24 @@
           allTexts.push(placeholders[i].placeholder.trim());
           allMeta.push({ type: 'ph', el: placeholders[i] });
         }
- 
+
         const results = await batchTranslate(allTexts);
         if (taskId !== translateCounter) { console.log('翻译任务被取代，放弃渲染结果'); break; }
- 
+
         for (let i = 0; i < allMeta.length; i++) {
           if (!results[i]) continue;
           const meta = allMeta[i];
- 
+
           if (meta.type === 'text') {
             const node = meta.node;
             const parent = node.parentElement;
             if (!parent) continue;
- 
+
             if (!originalTextMap.has(node)) {
               originalTextMap.set(node, node.textContent);
             }
             translatedNodes.add(node);
- 
+
             if (displayMode === 'bilingual') {
               const nextEl = node.nextElementSibling;
               if (nextEl && nextEl.classList && nextEl.classList.contains('tu-bi')) continue;
@@ -1310,7 +1328,7 @@
       } while (pendingRoot);
     } finally { isTranslating = false; }
   }
- 
+
   function restorePage() {
     document.querySelectorAll('.tu-bi').forEach(el => el.remove());
     translatedNodes.forEach(node => {
@@ -1334,9 +1352,9 @@
       _isUpdatingTitle = false;
     }
   }
- 
+
   function clearTranslations() { restorePage(); }
- 
+
   function applyDisplayMode(mode) {
     displayMode = mode;
     GM_setValue('displayMode', mode);
@@ -1356,18 +1374,17 @@
       translatePage(document.body);
     }
   }
- 
+
   // ══════════ 全局状态 ══════════
   let statusEl = null;
   let forceBtn = null;
   let modesEl = null;
   let quickBtn = null;
-  let interBtn = null;
   let panelEl = null;
   let lastPanelOpenAt = 0;
   let ui = null;
   let selectionCheck = null;
- 
+
   function syncModeButtons() {
     if (!modesEl) return;
     modesEl.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x.dataset.m === displayMode); });
@@ -1389,85 +1406,20 @@
       setStatus('显示原文');
     }
   }
- 
-  let fourFingerGestureEnabled = false;
-  function setInteractionMode(mode) {
-    if (mode !== 'quick' && mode !== 'classic' && mode !== 'hidden') return;
-    interactionMode = mode;
-    GM_setValue('interactionMode', mode);
-    if (mode === 'hidden') {
-      if (quickBtn) quickBtn.style.display = 'none';
-      fourFingerGestureEnabled = true;
-      setStatus('🔒 隐藏模式：四指长按0.8秒打开设置面板');
-    } else {
-      if (quickBtn) quickBtn.style.display = 'flex';
-      fourFingerGestureEnabled = false;
-      setStatus(mode === 'quick' ? '⚡ 快捷模式：点击切换翻译/原文，长按开面板' : '📋 经典模式：点击开面板');
-    }
-    if (interBtn) {
-      const modeNames = { 'quick': '⚡ 快捷', 'classic': '📋 经典', 'hidden': '🔒 隐藏' };
-      interBtn.textContent = modeNames[mode] || mode;
-      interBtn.style.background = '#f0f0f0';
-      interBtn.style.color = '#555';
-    }
-    haptic(20);
-  }
- 
-  let fourFingerTimer = null;
-  let touchStartPositions = [];
-  function setupFourFingerGesture() {
-    document.addEventListener('touchstart', (e) => {
-      if (!fourFingerGestureEnabled) return;
-      const touches = e.touches;
-      if (touches.length === 4) {
-        touchStartPositions = [];
-        for (let i = 0; i < touches.length; i++) touchStartPositions.push({ x: touches[i].clientX, y: touches[i].clientY });
-        if (fourFingerTimer) { clearTimeout(fourFingerTimer); fourFingerTimer = null; }
-        fourFingerTimer = setTimeout(() => {
-          if (e.touches && e.touches.length === 4) {
-            let ok = true;
-            for (let i = 0; i < e.touches.length && i < touchStartPositions.length; i++) {
-              const dx = e.touches[i].clientX - touchStartPositions[i].x;
-              const dy = e.touches[i].clientY - touchStartPositions[i].y;
-              if (Math.hypot(dx, dy) > FINGER_MOVE_THRESHOLD) { ok = false; break; }
-            }
-            if (ok) {
-              haptic(40);
-              if (panelEl) {
-                panelEl.classList.toggle('show');
-                setStatus(panelEl.classList.contains('show') ? '🔓 设置面板已打开（四指长按）' : '🔒 设置面板已关闭');
-              }
-            }
-            fourFingerTimer = null;
-          }
-          fourFingerTimer = null;
-        }, FOUR_FINGER_LONG_PRESS_MS);
-      } else if (fourFingerTimer) { clearTimeout(fourFingerTimer); fourFingerTimer = null; }
-    }, { passive: true });
-    document.addEventListener('touchmove', (e) => {
-      if (!fourFingerGestureEnabled) return;
-      if (fourFingerTimer && e.touches.length === 4) {
-        let ok = true;
-        for (let i = 0; i < e.touches.length && i < touchStartPositions.length; i++) {
-          const dx = e.touches[i].clientX - touchStartPositions[i].x;
-          const dy = e.touches[i].clientY - touchStartPositions[i].y;
-          if (Math.hypot(dx, dy) > FINGER_MOVE_THRESHOLD) { ok = false; break; }
-        }
-        if (!ok) { clearTimeout(fourFingerTimer); fourFingerTimer = null; }
-      }
-    }, { passive: true });
-    document.addEventListener('touchend', () => { if (fourFingerTimer) { clearTimeout(fourFingerTimer); fourFingerTimer = null; } }, { passive: true });
-    document.addEventListener('touchcancel', () => { if (fourFingerTimer) { clearTimeout(fourFingerTimer); fourFingerTimer = null; } }, { passive: true });
-  }
- 
+
+  // ══════════ DeepSeek 设置（修复保存问题） ══════════
   function showDeepSeekSettings() {
     const existing = document.getElementById('tuDeepSeekModal');
     if (existing) existing.remove();
+
+    // ★ 打开时强制从存储重新读取，显示真实的已保存值
+    const cfg = DeepSeekHelper._reloadConfig();
+
     const modal = document.createElement('div');
     modal.id = 'tuDeepSeekModal';
     modal.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:100%;height:100%;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;';
     const dialog = document.createElement('div');
-    dialog.style.cssText = 'background:#fff;border-radius:12px;padding:20px 24px;width:400px;max-width:90vw;box-shadow:0 8px 32px rgba(0,0,0,0.2);color:#333;';
+    dialog.style.cssText = 'background:#fff;border-radius:12px;padding:20px 24px;width:420px;max-width:90vw;box-shadow:0 8px 32px rgba(0,0,0,0.2);color:#333;';
     const h3 = document.createElement('h3');
     h3.style.cssText = 'margin:0 0 16px;font-size:16px;font-weight:600;';
     h3.textContent = 'DeepSeek API 设置';
@@ -1477,9 +1429,11 @@
     keyLabel.textContent = 'API Key';
     dialog.appendChild(keyLabel);
     const keyInput = document.createElement('input');
-    keyInput.id = 'tuDSKey'; keyInput.type = 'password'; keyInput.placeholder = 'sk-...';
-    keyInput.value = DeepSeekHelper._apiKey || '';
-    keyInput.style.cssText = 'width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;outline:none;box-sizing:border-box;margin-bottom:12px;';
+    keyInput.id = 'tuDSKey';
+    keyInput.type = 'password';
+    keyInput.placeholder = 'sk-...';
+    keyInput.value = cfg.apiKey || '';
+    keyInput.style.cssText = 'width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;outline:none;box-sizing:border-box;margin-bottom:12px;font-family:monospace;';
     dialog.appendChild(keyInput);
     const modelLabel = document.createElement('label');
     modelLabel.style.cssText = 'display:block;font-size:12px;color:#888;margin-bottom:4px;';
@@ -1487,61 +1441,129 @@
     dialog.appendChild(modelLabel);
     const modelSelect = document.createElement('select');
     modelSelect.id = 'tuDSModel';
-    modelSelect.style.cssText = 'width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;outline:none;box-sizing:border-box;background:#fff;margin-bottom:16px;';
-    const opt1 = document.createElement('option'); opt1.value = 'deepseek-chat'; opt1.textContent = 'deepseek-chat';
-    if (DeepSeekHelper._model === 'deepseek-chat') opt1.selected = true;
-    const opt2 = document.createElement('option'); opt2.value = 'deepseek-reasoner'; opt2.textContent = 'deepseek-reasoner';
-    if (DeepSeekHelper._model === 'deepseek-reasoner') opt2.selected = true;
-    modelSelect.appendChild(opt1); modelSelect.appendChild(opt2);
+    modelSelect.style.cssText = 'width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;outline:none;box-sizing:border-box;background:#fff;margin-bottom:12px;';
+    const opt1 = document.createElement('option');
+    opt1.value = 'deepseek-chat';
+    opt1.textContent = 'deepseek-chat';
+    if (cfg.model === 'deepseek-chat') opt1.selected = true;
+    const opt2 = document.createElement('option');
+    opt2.value = 'deepseek-reasoner';
+    opt2.textContent = 'deepseek-reasoner';
+    if (cfg.model === 'deepseek-reasoner') opt2.selected = true;
+    modelSelect.appendChild(opt1);
+    modelSelect.appendChild(opt2);
     dialog.appendChild(modelSelect);
+
+    // ★ 状态提示区
+    const statusBox = document.createElement('div');
+    statusBox.style.cssText = 'font-size:12px;min-height:18px;margin-bottom:10px;padding:0;color:#666;line-height:1.5;word-break:break-word;';
+    dialog.appendChild(statusBox);
+    function setBox(type, text) {
+      statusBox.style.padding = '8px 10px';
+      statusBox.style.borderRadius = '6px';
+      if (type === 'ok') { statusBox.style.background = '#e8f5e9'; statusBox.style.color = '#1b5e20'; }
+      else if (type === 'warn') { statusBox.style.background = '#fff8e1'; statusBox.style.color = '#e65100'; }
+      else if (type === 'err') { statusBox.style.background = '#ffebee'; statusBox.style.color = '#c62828'; }
+      else { statusBox.style.background = '#f5f5f5'; statusBox.style.color = '#666'; }
+      statusBox.textContent = text;
+    }
+
     const btnRow = document.createElement('div');
     btnRow.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
+
+    // ★ 测试连接按钮
+    const testBtn = document.createElement('button');
+    testBtn.textContent = '测试连接';
+    testBtn.style.cssText = 'padding:8px 14px;border:1px solid #4a9eff;border-radius:6px;background:#fff;color:#4a9eff;font-size:13px;cursor:pointer;';
+    testBtn.addEventListener('click', async () => {
+      const key = keyInput.value.trim();
+      const model = modelSelect.value;
+      if (!key) { setBox('err', '❌ 请先填写 API Key'); return; }
+      testBtn.disabled = true;
+      testBtn.textContent = '测试中...';
+      testBtn.style.opacity = '0.6';
+      setBox('info', '正在连接 DeepSeek API...');
+      try {
+        await DeepSeekHelper.testConnection(key, model);
+        setBox('ok', '✅ 连接成功！API Key 有效，模型可用。');
+      } catch (e) {
+        setBox('err', `❌ 测试失败：${e.message || '未知错误'}`);
+      } finally {
+        testBtn.disabled = false;
+        testBtn.textContent = '测试连接';
+        testBtn.style.opacity = '1';
+      }
+    });
+
     const cancelBtn = document.createElement('button');
-    cancelBtn.id = 'tuDSCancel'; cancelBtn.textContent = '取消';
+    cancelBtn.textContent = '取消';
     cancelBtn.style.cssText = 'padding:8px 16px;border:none;border-radius:6px;background:#f0f0f0;color:#555;font-size:13px;cursor:pointer;';
     const saveBtn = document.createElement('button');
-    saveBtn.id = 'tuDSSave'; saveBtn.textContent = '保存';
+    saveBtn.textContent = '保存';
     saveBtn.style.cssText = 'padding:8px 16px;border:none;border-radius:6px;background:#4a9eff;color:#fff;font-size:13px;cursor:pointer;font-weight:500;';
-    btnRow.appendChild(cancelBtn); btnRow.appendChild(saveBtn);
+    btnRow.appendChild(testBtn);
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(saveBtn);
     dialog.appendChild(btnRow);
+
     const tip = document.createElement('p');
     tip.style.cssText = 'margin:12px 0 0;font-size:11px;color:#aaa;line-height:1.5;';
     tip.appendChild(document.createTextNode('API Key 仅保存在本地。请在 '));
     const link = document.createElement('a');
     link.href = 'https://platform.deepseek.com/api_keys';
-    link.target = '_blank'; link.style.color = '#4a9eff'; link.textContent = 'platform.deepseek.com';
+    link.target = '_blank';
+    link.style.color = '#4a9eff';
+    link.textContent = 'platform.deepseek.com';
     tip.appendChild(link);
     tip.appendChild(document.createTextNode(' 获取。'));
     dialog.appendChild(tip);
+
     modal.appendChild(dialog);
     document.body.appendChild(modal);
     setTimeout(() => keyInput.focus(), 100);
+
     function closeModal() { modal.remove(); }
     modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
     cancelBtn.addEventListener('click', closeModal);
+
+    // ★ 保存：显示真实结果
     saveBtn.addEventListener('click', () => {
       const key = keyInput.value.trim();
       const model = modelSelect.value;
-      DeepSeekHelper._saveConfig(key, model);
-      closeModal();
-      setStatus(key ? `✅ DeepSeek API 已保存 (模型: ${model})` : '⚠️ API Key 为空');
-      if (currentEngine === 'deepseek' && key && displayMode !== 'original' && autoMode) {
-        restorePage();
-        resetTitleState();
-        setStatus('正在使用 DeepSeek 重新翻译...');
-        translatePage(document.body).then(() => setStatus('翻译完成'));
+      const result = DeepSeekHelper._saveConfig(key, model);
+
+      if (!result.success) {
+        setBox('err', `❌ 保存失败：${result.message}\n请检查 Tampermonkey 存储权限，或是否在隐私模式运行。`);
+        return;
       }
+      if (!key) {
+        setBox('warn', '⚠️ API Key 为空，已清除保存的配置。');
+        setTimeout(() => {
+          closeModal();
+          setStatus('⚠️ DeepSeek API Key 已清除');
+        }, 1200);
+        return;
+      }
+      setBox('ok', `✅ 已保存（模型: ${model}）`);
+      setTimeout(() => {
+        closeModal();
+        setStatus(`✅ DeepSeek API 已保存 (模型: ${model})`);
+        if (currentEngine === 'deepseek' && displayMode !== 'original' && autoMode) {
+          restorePage();
+          resetTitleState();
+          setStatus('正在使用 DeepSeek 重新翻译...');
+          translatePage(document.body)
+            .then(() => setStatus('翻译完成'))
+            .catch((e) => setStatus('翻译失败: ' + (e?.message || '未知')));
+        }
+      }, 800);
     });
   }
- 
+
   function setupButtonInteraction(btn, panel, ui) {
     let isDragging = false;
     let startX = 0, startY = 0, startRight = 0, startBottom = 0;
     let hasMoved = false;
-    let pressTimer = null;
-    let longPressFired = false;
-    let maxDist = 0;
-    let pressToggled = false;
     let activeInput = null;
     let autoHideTimer = null;
     let isSnapped = false;
@@ -1552,7 +1574,7 @@
     function clearAutoHideTimer() { if (autoHideTimer) { clearTimeout(autoHideTimer); autoHideTimer = null; } }
     function doSnap() {
       if (isPanelOpen()) return;
-      if (isSnapped || isDragging || interactionMode === 'hidden') return;
+      if (isSnapped || isDragging) return;
       const rect = btn.getBoundingClientRect();
       const rd = window.innerWidth - rect.right;
       if (rd >= getEdgeThreshold()) return;
@@ -1576,7 +1598,6 @@
     function scheduleAutoHide() {
       clearAutoHideTimer();
       if (isPanelOpen()) return;
-      if (interactionMode === 'hidden') return;
       if (isDragging || isSnapped) return;
       const rect = btn.getBoundingClientRect();
       const rd = window.innerWidth - rect.right;
@@ -1588,19 +1609,11 @@
         }, AUTO_HIDE_DELAY);
       }
     }
-    function clearPress() { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } }
     function togglePanel() {
       panel.classList.toggle('show');
       if (isPanelOpen()) { lastPanelOpenAt = Date.now(); clearAutoHideTimer(); }
     }
-    function togglePanelFromPress() { if (pressToggled) return; pressToggled = true; togglePanel(); }
-    function fireLongPress(expectClick) {
-      if (expectClick) longPressFired = true;
-      hasMoved = true; isDragging = false;
-      haptic(35); togglePanelFromPress();
-    }
     function onDown(cx, cy) {
-      if (interactionMode === 'hidden') return;
       if (isSnapped) doRestore();
       clearAutoHideTimer();
       startRight = parseInt(ui.style.right) || 0;
@@ -1608,21 +1621,12 @@
       isDragging = true;
       startX = cx; startY = cy;
       hasMoved = false;
-      longPressFired = false;
-      maxDist = 0;
-      pressToggled = false;
-      if (interactionMode === 'quick') {
-        clearPress();
-        pressTimer = setTimeout(() => { if (!isDragging) return; fireLongPress(true); }, LONG_PRESS_MS);
-      }
     }
     function onMove(cx, cy) {
-      if (!isDragging || interactionMode === 'hidden') return;
+      if (!isDragging) return;
       const dx = startX - cx, dy = startY - cy;
       const dist = Math.hypot(dx, dy);
-      if (dist > maxDist) maxDist = dist;
       if (dist > DRAG_START_PX) hasMoved = true;
-      if (dist > LONG_PRESS_CANCEL_PX) clearPress();
       let newRight = startRight + dx;
       let newBottom = startBottom + dy;
       const maxX = window.innerWidth - ui.offsetWidth;
@@ -1635,10 +1639,9 @@
       ui.style.bottom = newBottom + 'px';
     }
     function onUp() {
-      clearPress();
-      if (!isDragging || interactionMode === 'hidden') { isDragging = false; return; }
+      if (!isDragging) { isDragging = false; return; }
       isDragging = false;
-      if (hasMoved && !longPressFired) {
+      if (hasMoved) {
         uiPos = { right: parseInt(ui.style.right) || 0, bottom: parseInt(ui.style.bottom) || 0 };
         GM_setValue('uiPos', JSON.stringify(uiPos));
       }
@@ -1646,13 +1649,10 @@
       if (hasMoved) scheduleAutoHide();
     }
     function onTap() {
-      if (interactionMode === 'hidden') return;
-      if (isSnapped) { doRestore(); hasMoved = false; longPressFired = false; return; }
+      if (isSnapped) { doRestore(); hasMoved = false; return; }
       ui.style.opacity = '1';
-      if (longPressFired) { longPressFired = false; return; }
       if (hasMoved) { hasMoved = false; return; }
-      if (interactionMode === 'quick') toggleQuickTranslate();
-      else togglePanel();
+      togglePanel();
       if (!isPanelOpen()) scheduleAutoHide();
     }
     (function initSnapState() {
@@ -1660,7 +1660,7 @@
       if (cr < 0) { isSnapped = true; ui.style.opacity = '0.5'; }
     })();
     btn.addEventListener('touchstart', (e) => {
-      if (activeInput === 'mouse' || interactionMode === 'hidden') return;
+      if (activeInput === 'mouse') return;
       if (e.touches.length !== 1) return;
       activeInput = 'touch';
       const t = e.touches[0];
@@ -1677,20 +1677,20 @@
     document.addEventListener('touchend', (e) => {
       if (activeInput !== 'touch') return;
       activeInput = null;
-      const wasMoved = hasMoved, wasLong = longPressFired, wasDragging = isDragging;
+      const wasMoved = hasMoved, wasDragging = isDragging;
       onUp();
-      if (wasDragging && !wasMoved && !wasLong) onTap();
+      if (wasDragging && !wasMoved) onTap();
       e.preventDefault(); e.stopPropagation();
     }, { passive: false });
     document.addEventListener('touchcancel', () => {
       if (activeInput !== 'touch') return;
       activeInput = null;
-      clearPress(); clearAutoHideTimer();
+      clearAutoHideTimer();
       isDragging = false; hasMoved = true;
     }, { passive: true });
     let mouseDownOnBtn = false;
     btn.addEventListener('mousedown', (e) => {
-      if (activeInput === 'touch' || interactionMode === 'hidden') return;
+      if (activeInput === 'touch') return;
       if (e.button !== 0) return;
       activeInput = 'mouse';
       mouseDownOnBtn = true;
@@ -1707,34 +1707,27 @@
       activeInput = null;
       if (!mouseDownOnBtn) return;
       mouseDownOnBtn = false;
-      const wasMoved = hasMoved, wasLong = longPressFired, wasDragging = isDragging;
+      const wasMoved = hasMoved, wasDragging = isDragging;
       onUp();
-      if (wasDragging && !wasMoved && !wasLong) onTap();
+      if (wasDragging && !wasMoved) onTap();
       e.stopPropagation();
     });
     window.addEventListener('blur', () => {
       if (activeInput === 'mouse') {
         activeInput = null;
         mouseDownOnBtn = false;
-        clearPress();
         isDragging = false;
       }
     });
-    btn.addEventListener('contextmenu', (e) => {
-      if (interactionMode !== 'quick' || interactionMode === 'hidden') return;
-      e.preventDefault();
-      haptic(20);
-      togglePanelFromPress();
-    });
     btn.addEventListener('mouseenter', () => { if (isSnapped) return; clearAutoHideTimer(); });
     btn.addEventListener('mouseleave', () => {
-      if (isDragging || isSnapped || interactionMode === 'hidden') return;
+      if (isDragging || isSnapped) return;
       if (isPanelOpen()) return;
       if (activeInput === 'mouse') return;
       scheduleAutoHide();
     });
     const panelObserver = new MutationObserver(() => {
-      if (!isPanelOpen() && !isSnapped && interactionMode !== 'hidden') {
+      if (!isPanelOpen() && !isSnapped) {
         const rect = btn.getBoundingClientRect();
         const rd = window.innerWidth - rect.right;
         if (rd < getEdgeThreshold()) scheduleAutoHide();
@@ -1742,7 +1735,7 @@
     });
     panelObserver.observe(panel, { attributes: true, attributeFilter: ['class'] });
     setTimeout(() => {
-      if (interactionMode !== 'hidden' && !isSnapped && !isPanelOpen()) {
+      if (!isSnapped && !isPanelOpen()) {
         const rect = btn.getBoundingClientRect();
         const rd = window.innerWidth - rect.right;
         if (rd < getEdgeThreshold()) scheduleAutoHide();
@@ -1763,7 +1756,7 @@
       }
     };
   }
- 
+
   function toggleForceTranslate() {
     forceTranslate = !forceTranslate;
     GM_setValue('forceTranslate', forceTranslate);
@@ -1788,7 +1781,7 @@
       if (statusEl) setStatus(`强制翻译已${status}`);
     }
   }
- 
+
   let lastHeight = 0;
   function onScroll() {
     const h = document.documentElement.scrollHeight;
@@ -1797,7 +1790,7 @@
       if (autoMode && displayMode !== 'original') translatePage();
     }
   }
- 
+
   let mutationRafId = null;
   const pendingMutationRoots = new Set();
   const observer = new MutationObserver((mutations) => {
@@ -1817,7 +1810,7 @@
       }, 200);
     }
   });
- 
+
   function buildLangOptions(select) {
     for (const [group, codes] of Object.entries(LANG_GROUPS)) {
       const optgroup = document.createElement('optgroup');
@@ -1832,19 +1825,19 @@
       select.appendChild(optgroup);
     }
   }
- 
+
   function setStatus(msg) { if (statusEl) { statusEl.textContent = msg; console.log('[翻译状态]', msg); } }
   function initWhenBodyReady() { if (document.body) init(); else requestAnimationFrame(initWhenBodyReady); }
- 
+
   let _initialized = false;
   async function init() {
     if (_initialized) return;
     _initialized = true;
- 
+
     saveOriginalTitle();
     setupTitleObserver();
     lastHeight = document.documentElement.scrollHeight;
- 
+
     GM_addStyle(`
       .translate-ui{position:fixed;z-index:2147483647 !important;font-family:system-ui,-apple-system,sans-serif;transition:opacity .2s,right .2s;pointer-events:none !important}
       .translate-ui *{box-sizing:border-box;margin:0;padding:0}
@@ -1864,15 +1857,12 @@
       .tu-row button{flex:1;padding:7px 0;border:none;border-radius:6px;font-size:12px;cursor:pointer;transition:background .2s}
       .tu-row .tu-restore{background:#f0f0f0;color:#555}
       .tu-row .tu-go{background:#f0f0f0;color:#555}
-      .tu-row .tu-exclude{background:#f0f0f0;color:#555;font-size:11px}
       .tu-row .tu-force{background:#f0f0f0;color:#555;font-size:11px}
-      .tu-row .tu-inter{background:#f0f0f0;color:#555;font-size:11px}
       .tu-row .tu-cache{background:#f0f0f0;color:#555;font-size:11px}
       .tu-bi{display:block;margin-top:2px;font-size:.9em;line-height:1.5;color:#5a8fb4;border-left:2px solid rgba(74,158,255,0.3);padding-left:8px}
       a .tu-bi,span .tu-bi,em .tu-bi,strong .tu-bi,b .tu-bi,i .tu-bi,label .tu-bi,small .tu-bi,sub .tu-bi,sup .tu-bi,u .tu-bi{display:inline;border-left:none;padding-left:0;margin-top:0;margin-left:4px;font-size:.88em}
       a .tu-bi::before,span .tu-bi::before,em .tu-bi::before,strong .tu-bi::before,b .tu-bi::before,i .tu-bi::before,label .tu-bi::before,small .tu-bi::before,sub .tu-bi::before,sup .tu-bi::before,u .tu-bi::before{content:"(";color:#9ab}
       a .tu-bi::after,span .tu-bi::after,em .tu-bi::after,strong .tu-bi::after,b .tu-bi::after,i .tu-bi::after,label .tu-bi::after,small .tu-bi::after,sub .tu-bi::after,sup .tu-bi::after,u .tu-bi::after{content:")";color:#9ab}
-      /* ★ 划词 tooltip：仿照"划词菜单"，position:fixed，z-index 拉满，不设 pointer-events:auto（避免遮挡选区） */
       .tu-selection-tooltip{position:fixed;z-index:2147483647;display:none;background:rgba(40,40,40,0.95);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;font-family:system-ui,-apple-system,sans-serif;max-width:min(500px,90vw);min-width:60px;box-shadow:0 4px 20px rgba(0,0,0,0.3);pointer-events:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.1);line-height:1.5;word-break:break-word}
       .tu-hint{font-size:10px;color:#999;text-align:center;padding:4px 0;border-top:1px solid #eee;margin-top:6px}
       .tu-ds-btn{width:100%;padding:7px 0;border:none;border-radius:6px;font-size:12px;cursor:pointer;background:#e8f0fe;color:#1a73e8;margin-top:6px;transition:background .2s}
@@ -1881,9 +1871,7 @@
         .tu-panel{background:rgba(30,30,30,0.97);color:#eee}
         .tu-panel select{background:#2a2a2a;color:#eee;border-color:#444}
         .tu-row .tu-restore{background:#333;color:#ccc}
-        .tu-row .tu-exclude{background:#333;color:#ccc}
         .tu-row .tu-force{background:#333;color:#ccc}
-        .tu-row .tu-inter{background:#333;color:#ccc}
         .tu-row .tu-cache{background:#333;color:#ccc}
         .tu-status{background:#222;color:#999}
         .tu-modes{background:#333}
@@ -1893,12 +1881,12 @@
         .tu-ds-btn{background:#1a3a5c;color:#8ab4f8}
       }
     `);
- 
+
     setupSelectionTranslation();
- 
+
     ui = document.createElement('div');
     ui.className = 'translate-ui';
- 
+
     const savedRight = uiPos.right;
     if (savedRight < 0) {
       ui.style.right = snapOffset + 'px';
@@ -1908,15 +1896,15 @@
       ui.style.opacity = '1';
     }
     ui.style.bottom = uiPos.bottom + 'px';
- 
+
     const panel = document.createElement('div');
     panel.className = 'tu-panel';
     panel.id = 'tuPanel';
- 
+
     const engineLabel = document.createElement('label');
     engineLabel.textContent = '翻译引擎';
     panel.appendChild(engineLabel);
- 
+
     const engineSelect = document.createElement('select');
     engineSelect.id = 'tuEngine';
     for (const [val, label] of [
@@ -1933,20 +1921,20 @@
       engineSelect.appendChild(opt);
     }
     panel.appendChild(engineSelect);
- 
+
     const langLabel = document.createElement('label');
     langLabel.textContent = '目标语言';
     panel.appendChild(langLabel);
- 
+
     const langSelect = document.createElement('select');
     langSelect.id = 'tuLang';
     buildLangOptions(langSelect);
     panel.appendChild(langSelect);
- 
+
     const modeLabel = document.createElement('label');
     modeLabel.textContent = '显示模式';
     panel.appendChild(modeLabel);
- 
+
     const modesElNew = document.createElement('div');
     modesElNew.className = 'tu-modes';
     modesElNew.id = 'tuModes';
@@ -1958,7 +1946,7 @@
       modesElNew.appendChild(b);
     }
     panel.appendChild(modesElNew);
- 
+
     const selRow = document.createElement('div');
     selRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:6px;font-size:11px;color:#888;';
     const selLabel = document.createElement('label');
@@ -1972,13 +1960,13 @@
     selLabel.appendChild(document.createTextNode(' 划词翻译'));
     selRow.appendChild(selLabel);
     panel.appendChild(selRow);
- 
+
     const statusElNew = document.createElement('div');
     statusElNew.className = 'tu-status';
     statusElNew.id = 'tuStatus';
     statusElNew.textContent = '就绪';
     panel.appendChild(statusElNew);
- 
+
     const row1 = document.createElement('div');
     row1.className = 'tu-row';
     const restoreBtn = document.createElement('button');
@@ -1992,34 +1980,21 @@
     row1.appendChild(restoreBtn);
     row1.appendChild(goBtn);
     panel.appendChild(row1);
- 
+
     const row2 = document.createElement('div');
     row2.className = 'tu-row';
-    const excludeBtn = document.createElement('button');
-    excludeBtn.className = 'tu-exclude';
-    excludeBtn.id = 'tuExclude';
-    excludeBtn.textContent = '排除此站';
     const forceBtnNew = document.createElement('button');
     forceBtnNew.className = 'tu-force';
     forceBtnNew.id = 'tuForce';
     forceBtnNew.textContent = forceTranslate ? '强制翻译✓' : '强制翻译';
-    row2.appendChild(excludeBtn);
-    row2.appendChild(forceBtnNew);
-    panel.appendChild(row2);
- 
-    const row3 = document.createElement('div');
-    row3.className = 'tu-row';
-    const interBtnNew = document.createElement('button');
-    interBtnNew.className = 'tu-inter';
-    interBtnNew.id = 'tuInter';
     const cacheBtn = document.createElement('button');
     cacheBtn.className = 'tu-cache';
     cacheBtn.id = 'tuCache';
     cacheBtn.textContent = '清缓存';
-    row3.appendChild(interBtnNew);
-    row3.appendChild(cacheBtn);
-    panel.appendChild(row3);
- 
+    row2.appendChild(forceBtnNew);
+    row2.appendChild(cacheBtn);
+    panel.appendChild(row2);
+
     const dsContainer = document.createElement('div');
     dsContainer.id = 'tuDSContainer';
     dsContainer.style.display = currentEngine === 'deepseek' ? 'block' : 'none';
@@ -2032,15 +2007,15 @@
     dsBtn.textContent = '⚙️ DeepSeek 设置';
     dsContainer.appendChild(dsBtn);
     panel.appendChild(dsContainer);
- 
+
     const hintEl = document.createElement('div');
     hintEl.className = 'tu-hint';
     hintEl.id = 'tuHint';
-    hintEl.textContent = '💡 点击切换交互模式';
+    hintEl.textContent = '💡 点击图标打开设置面板';
     panel.appendChild(hintEl);
- 
+
     ui.appendChild(panel);
- 
+
     const btn = document.createElement('button');
     btn.className = 'tu-btn' + (autoMode && displayMode !== 'original' ? ' active' : '');
     btn.id = 'tuBtn';
@@ -2057,45 +2032,21 @@
     path.setAttribute('d', 'M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129');
     svg.appendChild(path);
     btn.appendChild(svg);
- 
+
     ui.appendChild(btn);
     document.body.appendChild(ui);
- 
+
     statusEl = statusElNew;
     modesEl = modesElNew;
     forceBtn = forceBtnNew;
-    interBtn = interBtnNew;
     quickBtn = btn;
     panelEl = panel;
     selectionCheck = selCheck;
- 
+
     if (displayMode === 'original') btn.classList.remove('active');
- 
-    setInteractionMode(interactionMode);
- 
-    function updateHint() {
-      const hints = {
-        'classic': '📋 经典模式：点击图标打开设置面板',
-        'quick': '⚡ 快捷模式：点击切换翻译/原文，长按开面板',
-        'hidden': '🔒 隐藏模式：图标已隐藏，四指长按0.8秒开面板'
-      };
-      if (hintEl) hintEl.textContent = '💡 ' + (hints[interactionMode] || '点击切换交互模式');
-    }
-    updateHint();
-    setupFourFingerGesture();
- 
-    interBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const modes = ['classic', 'quick', 'hidden'];
-      const nextIdx = (modes.indexOf(interactionMode) + 1) % modes.length;
-      setInteractionMode(modes[nextIdx]);
-      updateHint();
-      if (!panel.classList.contains('show')) panel.classList.add('show');
-      lastPanelOpenAt = Date.now();
-    });
- 
+
     dsBtn.addEventListener('click', (e) => { e.stopPropagation(); showDeepSeekSettings(); });
- 
+
     cacheBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const n = cache.size;
@@ -2104,38 +2055,38 @@
       clearCache();
       setStatus(`✅ 已清除 ${n} 条缓存`);
     });
- 
+
     if (!VALID_ENGINES.includes(engineSelect.value)) engineSelect.value = DEFAULT_ENGINE;
- 
+
     forceBtn.textContent = forceTranslate ? '强制翻译✓' : '强制翻译';
     forceBtn.style.background = '#f0f0f0';
     forceBtn.style.color = '#555';
- 
+
     engineSelect.value = currentEngine;
     langSelect.value = targetLang;
- 
+
     function updateDSVisibility() { dsContainer.style.display = (currentEngine === 'deepseek') ? 'block' : 'none'; }
     updateDSVisibility();
- 
+
     selCheck.addEventListener('change', () => {
       enableSelection = selCheck.checked;
       GM_setValue('enableSelection', enableSelection);
-      lastSelectionText = '';             // ★ 清空上次记录
+      lastSelectionText = '';
       if (!enableSelection) hideSelectionTooltip();
       setStatus(enableSelection ? '✅ 划词翻译已开启' : '❌ 划词翻译已关闭');
     });
- 
+
     setupButtonInteraction(btn, panel, ui);
     panel.addEventListener('click', (e) => e.stopPropagation());
- 
+
     document.addEventListener('click', (e) => {
       if (ui.contains(e.target)) return;
       if (panel.classList.contains('show') && Date.now() - lastPanelOpenAt < 400) return;
       panel.classList.remove('show');
     });
- 
+
     forceBtn.addEventListener('click', () => { toggleForceTranslate(); panel.classList.remove('show'); });
- 
+
     engineSelect.addEventListener('change', async () => {
       const oldEngine = currentEngine;
       currentEngine = engineSelect.value;
@@ -2162,7 +2113,7 @@
         setStatus('翻译完成 (' + ((performance.now() - start) / 1000).toFixed(1) + 's)');
       }
     });
- 
+
     langSelect.addEventListener('change', async () => {
       targetLang = langSelect.value;
       GM_setValue('targetLang', targetLang);
@@ -2179,7 +2130,7 @@
         setStatus('翻译完成 (' + ((performance.now() - start) / 1000).toFixed(1) + 's)');
       } else setStatus('就绪');
     });
- 
+
     modesEl.addEventListener('click', async (e) => {
       const b = e.target.closest('button[data-m]');
       if (!b) return;
@@ -2197,7 +2148,7 @@
         setStatus(m === 'bilingual' ? '双语模式' : '仅译文模式');
       }
     });
- 
+
     goBtn.addEventListener('click', async () => {
       panel.classList.remove('show');
       btn.classList.add('active');
@@ -2222,7 +2173,7 @@
       await translatePage(document.body);
       setStatus('翻译完成 (' + ((performance.now() - start) / 1000).toFixed(1) + 's)');
     });
- 
+
     restoreBtn.addEventListener('click', () => {
       panel.classList.remove('show');
       restorePage();
@@ -2235,15 +2186,7 @@
       syncModeButtons();
       setStatus('已还原');
     });
- 
-    excludeBtn.addEventListener('click', () => {
-      if (!excludedHosts.includes(location.host)) {
-        excludedHosts.push(location.host);
-        GM_setValue('excludedHosts', JSON.stringify(excludedHosts));
-      }
-      location.reload();
-    });
- 
+
     GM_registerMenuCommand('🚀 立即翻译当前页面', () => {
       if (displayMode === 'original') {
         displayMode = 'translated';
@@ -2263,9 +2206,6 @@
       setStatus('已还原');
     });
     GM_registerMenuCommand('🔄 强制翻译模式: ' + (forceTranslate ? '开启' : '关闭'), toggleForceTranslate);
-    GM_registerMenuCommand('🔄 交互模式: 经典', () => { setInteractionMode('classic'); updateHint(); });
-    GM_registerMenuCommand('🔄 交互模式: 快捷', () => { setInteractionMode('quick'); updateHint(); });
-    GM_registerMenuCommand('🔄 交互模式: 隐藏图标', () => { setInteractionMode('hidden'); updateHint(); });
     GM_registerMenuCommand('🔀 立即切换翻译 / 原文', () => { toggleQuickTranslate(); });
     GM_registerMenuCommand('⚙️ 打开 / 关闭设置面板', () => { if (panelEl) panelEl.classList.toggle('show'); });
     GM_registerMenuCommand('📝 划词翻译: ' + (enableSelection ? '开启' : '关闭'), () => {
@@ -2305,10 +2245,10 @@
       const fmt = (ts) => ts ? new Date(ts).toLocaleString() : '无';
       alert(`📊 翻译缓存状态\n\n缓存条数：${size} / ${MAX_CACHE}\n最早：${fmt(oldest)}\n最新：${fmt(newest)}`);
     });
- 
+
     window.addEventListener('scroll', onScroll, { passive: true });
     observer.observe(document.body, { childList: true, subtree: true });
- 
+
     if (autoMode && displayMode !== 'original') {
       if (currentEngine === 'deepseek' && !DeepSeekHelper.isConfigured()) {
         setStatus('⚠️ 请先设置 DeepSeek API Key（点击面板中的设置按钮）');
@@ -2321,10 +2261,10 @@
         });
       }
     }
- 
+
     console.log('🔍 划词翻译已启用（仿划词菜单：selectionchange + 300ms + 无过滤）');
   }
- 
+
   initWhenBodyReady();
- 
+
 })();
