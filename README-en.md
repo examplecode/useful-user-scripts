@@ -38,4 +38,5 @@ The [Script Sharing](https://en.xbext.com/user-scripts/) section of XBrowser inc
 | Instagram Downloader | Download Instagram media files | [instagram-download-button.user.js](instagram-download-button.user.js) |
 | Page Up/Down Buttons | Displays floating buttons on the right side of the page for page navigation, making article reading more convenient | [page-down-up-button.user.js](page-down-up-button.user.js) |
 | Cookie Manager | Manage cookies for the current website: view, edit, add, delete, import/export. Supports Tampermonkey/Greasemonkey GM_cookie API | [cookie-manager.user.js](cookie-manager.user.js) |
+| Disable WebRTC | Disable WebRTC to prevent real IP leaks, disabled by default for all sites, enable/disable per domain via script menu | [disable-webrtc.user.js](disable-webrtc.user.js) |
 | SingleFile Save HTML | Based on SingleFile official core, saves the current webpage as a single self-contained HTML file (images/CSS/fonts all inlined), execute manually from script menu | [save-single-html-file.user.js](save-single-html-file.user.js) |

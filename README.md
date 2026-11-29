@@ -41,3 +41,4 @@ X浏览器的[脚本分享](https://www.xbext.com/user-scripts/)板块包含了�
 | 上下翻页按钮 | 在页面的右侧显示用于翻页的浮动按钮，阅读文章的时候更加便捷 | [page-down-up-button.user.js](page-down-up-button.user.js) |
 | Cookie 管理器 | 管理当前网站的Cookies：查看、编辑、添加、删除、导入导出。支持Tampermonkey/Greasemonkey的GM_cookie API | [cookie-manager.user.js](cookie-manager.user.js) |
 | SingleFile 保存HTML | 基于 SingleFile 官方核心，将当前网页保存为单个自包含 HTML 文件（图片/CSS/字体全部内联），脚本菜单手动执行 | [save-single-html-file.user.js](save-single-html-file.user.js) |
+| 禁用 WebRTC | 禁用 WebRTC 防止泄露真实 IP，默认禁用所有网站的 WebRTC，可通过脚本菜单按域名启用/禁用 | [disable-webrtc.user.js](disable-webrtc.user.js) |
