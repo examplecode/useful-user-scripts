@@ -42,3 +42,4 @@ X浏览器的[脚本分享](https://www.xbext.com/user-scripts/)板块包含了�
 | Cookie 管理器 | 管理当前网站的Cookies：查看、编辑、添加、删除、导入导出。支持Tampermonkey/Greasemonkey的GM_cookie API | [cookie-manager.user.js](cookie-manager.user.js) |
 | SingleFile 保存HTML | 基于 SingleFile 官方核心，将当前网页保存为单个自包含 HTML 文件（图片/CSS/字体全部内联），脚本菜单手动执行 | [save-single-html-file.user.js](save-single-html-file.user.js) |
 | 禁用 WebRTC | 禁用 WebRTC 防止泄露真实 IP，默认禁用所有网站的 WebRTC，可通过脚本菜单按域名启用/禁用 | [disable-webrtc.user.js](disable-webrtc.user.js) |
+| Dark Reader 深色模式切换器 | 基于 DarkReader 引擎，一键切换任意网页为深色/夜间模式，支持域名独立记忆、Ctrl+Shift+D 快捷键切换、背景色设置 | [dark-reader-mode-switcher.user.js](dark-reader-mode-switcher.user.js) |
