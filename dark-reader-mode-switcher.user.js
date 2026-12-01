@@ -226,19 +226,29 @@
     let menuCommandId = null;
     let bgMenuCommandId = null;
 
-    function buildOptions() {
+    function buildOptions(bgOverride) {
         const opts = {
             brightness: 90,
             contrast: 90,
             sepia: 0,
             grayscale: 15
         };
+        const bg = (bgOverride === undefined) ? customBg : bgOverride;
         // 只有当用户设置了自定义背景色时，才传入覆盖参数
-        if (customBg && /^#[0-9a-f]{6}$/i.test(customBg)) {
-            opts.darkSchemeBackgroundColor = customBg;
+        if (bg && /^#[0-9a-f]{6}$/i.test(bg)) {
+            opts.darkSchemeBackgroundColor = bg;
             opts.darkSchemeTextColor = '#e0e0e0';
         }
         return opts;
+    }
+
+    /** 按当前开关与背景色应用主题 */
+    function applyTheme() {
+        if (typeof DarkReader === 'undefined') return;
+        try { DarkReader.disable(); } catch (e) {}
+        if (enabled) {
+            try { DarkReader.enable(buildOptions()); } catch (e) {}
+        }
     }
 
     // ============================================================
@@ -266,11 +276,7 @@
 
     setupFetchMethod();
 
-    if (enabled && typeof DarkReader !== 'undefined' && DarkReader.enable) {
-        DarkReader.enable(buildOptions());
-    } else if (!enabled && typeof DarkReader !== 'undefined' && DarkReader.disable) {
-        DarkReader.disable();
-    }
+    applyTheme();
 
     // ============================================================
     // 切换深色模式（按域名）
@@ -278,11 +284,7 @@
     function toggleDarkMode() {
         enabled = !enabled;
         GM_setValue(storageKey, enabled);
-        if (enabled) {
-            DarkReader.enable(buildOptions());
-        } else {
-            DarkReader.disable();
-        }
+        applyTheme();
         updateMenu();
         try {
             GM_notification({
@@ -296,74 +298,241 @@
     // ============================================================
     // 设置背景色（全局）
     // ============================================================
-    function promptBackgroundColor() {
-        const presets = [
-            'GitHub暗色 (#0d1117)',
-            '午夜蓝 (#0d1117)',
-            '柔和深灰 (#1a1a1a)',
-            '深灰 (#1e1e1e)',
-            '蓝灰 (#16181d)',
-            '暖灰 (#1c1b19)',
-            '石墨灰 (#2b2b2b)',
-            '炭灰 (#2d2d2d)',
-            '深蓝 (#0a1929)',
-            '暗夜绿 (#0d1f17)',
-            '靛蓝 (#1a1a2e)',
-            '紫灰 (#1a1620)',
-            '纯黑 (#000000)'
+    var panelPreviewTimer = null;
+
+    /** 用指定背景色立即重新渲染主题（面板实时预览用，总是临时开启） */
+    function previewBg(bg) {
+        if (typeof DarkReader === 'undefined') return;
+        try { DarkReader.disable(); } catch (e) {}
+        try { DarkReader.enable(buildOptions(bg)); } catch (e) {}
+    }
+
+    /** 打开背景色设置面板（右下角浮动，悬停/点选全页实时预览） */
+    function openColorPanel() {
+        var oldHost = document.getElementById('dark-bg-panel-host');
+        if (oldHost && oldHost.parentNode) oldHost.parentNode.removeChild(oldHost);
+        if (panelPreviewTimer) { clearTimeout(panelPreviewTimer); panelPreviewTimer = null; }
+
+        var selected = customBg || '';
+
+        var host = document.createElement('div');
+        host.id = 'dark-bg-panel-host';
+        host.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;';
+        var shadow = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+
+        var style = document.createElement('style');
+        style.textContent = [
+            '.panel{width:264px;background:#1e2128;color:#e8eaed;border:1px solid #3a3f4a;',
+            'border-radius:14px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.55);',
+            'font-family:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;',
+            'font-size:13px;box-sizing:border-box;}',
+            '.hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font-weight:600;}',
+            '.x{background:transparent;border:0;color:#9aa3b0;font-size:14px;cursor:pointer;padding:2px 6px;border-radius:6px;}',
+            '.x:hover{background:#2a2e37;color:#fff;}',
+            '.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;}',
+            '.sw{padding:0;border:1px solid #4a5060;border-radius:7px;overflow:hidden;cursor:pointer;background:transparent;line-height:0;}',
+            '.sw:hover{border-color:#8a93a1;}',
+            '.sw.sel{border:2px solid #4a7dfc;}',
+            '.sw canvas{width:100%;height:26px;display:block;}',
+            '.row{display:flex;gap:8px;align-items:center;margin-top:12px;}',
+            '.picker{width:38px;height:28px;padding:0;border:1px solid #4a5060;border-radius:7px;background:#2a2e37;cursor:pointer;}',
+            '.hex{flex:1;height:28px;border-radius:7px;border:1px solid #4a5060;background:#2a2e37;color:#e8eaed;',
+            'padding:0 8px;font-size:12px;box-sizing:border-box;font-family:inherit;}',
+            '.hex.err{border-color:#e05252;}',
+            '.hint{min-height:15px;margin-top:6px;font-size:11px;color:#8b93a1;line-height:15px;}',
+            '.hint.err{color:#e05252;}',
+            '.btns{display:flex;gap:7px;margin-top:10px;}',
+            '.btns button{flex:1;height:28px;border-radius:7px;border:1px solid #4a5060;background:#2a2e37;',
+            'color:#c7cdd8;font-size:12px;cursor:pointer;font-family:inherit;}',
+            '.btns button:hover{background:#343a45;}',
+            '.btns .primary{background:#4a7dfc;border-color:#4a7dfc;color:#fff;}',
+            '.btns .primary:hover{background:#5c8bff;}'
+        ].join('');
+        shadow.appendChild(style);
+
+        var panel = document.createElement('div');
+        panel.className = 'panel';
+        panel.innerHTML =
+            '<div class="hdr"><span>🎨 背景色（全局）</span>' +
+            '<button class="x" id="db-close" title="关闭（不保存）">✕</button></div>' +
+            '<div class="grid" id="db-grid"></div>' +
+            '<div class="row">' +
+            '<input type="color" class="picker" id="db-picker" title="调色板取色">' +
+            '<input type="text" class="hex" id="db-hex" spellcheck="false" placeholder="#0d1117 / rgb() / 中文色名">' +
+            '</div>' +
+            '<div class="hint" id="db-hint">悬停色块即可全页实时预览</div>' +
+            '<div class="btns">' +
+            '<button id="db-reset">恢复默认</button>' +
+            '<button id="db-cancel">取消</button>' +
+            '<button id="db-apply" class="primary">应用</button>' +
+            '</div>';
+        shadow.appendChild(panel);
+
+        var grid = panel.querySelector('#db-grid');
+        var picker = panel.querySelector('#db-picker');
+        var hexInput = panel.querySelector('#db-hex');
+        var hintEl = panel.querySelector('#db-hint');
+
+        var PRESETS = [
+            { name: '默认（自动算法）', color: '' },
+            { name: 'GitHub暗色', color: '#0d1117' },
+            { name: '柔和深灰', color: '#1a1a1a' },
+            { name: '深灰', color: '#1e1e1e' },
+            { name: '蓝灰', color: '#16181d' },
+            { name: '暖灰', color: '#1c1b19' },
+            { name: '石墨灰', color: '#2b2b2b' },
+            { name: '炭灰', color: '#2d2d2d' },
+            { name: '深蓝', color: '#0a1929' },
+            { name: '暗夜绿', color: '#0d1f17' },
+            { name: '暗棕', color: '#1a1410' },
+            { name: '紫灰', color: '#1a1620' },
+            { name: '靛蓝', color: '#1a1a2e' },
+            { name: '纯黑', color: '#000000' }
         ];
 
-        const current = customBg || '（空，使用默认）';
-        const tip =
-            '请输入背景色（当前：' + current + '，全局生效）\n\n' +
-            '支持格式：\n' +
-            '  • 中文色名：GitHub暗色 / 柔和深灰 / 深灰 / 蓝灰 / 暖灰\n' +
-            '  • HEX：#0d1117 或 0d1117\n' +
-            '  • RGB：rgb(13,17,23) 或 13,17,23\n' +
-            '  • HSL：hsl(215,28%,7%)\n' +
-            '  • 英文色名：charcoal / midnightblue\n\n' +
-            '预设：\n  ' + presets.join('\n  ') + '\n\n' +
-            '留空则清空背景色（使用 DarkReader 默认算法）';
+        /** 色块用 canvas 绘制，避免被 DarkReader 二次改色导致色值失真 */
+        function drawSwatch(cv, color) {
+            var ctx = cv.getContext('2d');
+            if (!ctx) return;
+            var w = cv.width, h = cv.height, x, y;
+            if (color) {
+                ctx.fillStyle = color;
+                ctx.fillRect(0, 0, w, h);
+                return;
+            }
+            for (y = 0; y < h; y += 6) {
+                for (x = 0; x < w; x += 6) {
+                    ctx.fillStyle = ((x / 6 + y / 6) % 2) ? '#3a3f4a' : '#2a2e37';
+                    ctx.fillRect(x, y, 6, 6);
+                }
+            }
+            ctx.strokeStyle = '#8b93a1';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(3, h - 3);
+            ctx.lineTo(w - 3, 3);
+            ctx.stroke();
+        }
 
-        const input = window.prompt(tip, customBg || '');
-        if (input === null) return; // 取消
+        var swatchEls = [];
+        PRESETS.forEach(function (p) {
+            var btn = document.createElement('button');
+            btn.className = 'sw';
+            btn.title = p.color ? (p.name + ' ' + p.color) : p.name;
+            var cv = document.createElement('canvas');
+            cv.width = 30;
+            cv.height = 26;
+            drawSwatch(cv, p.color);
+            btn.appendChild(cv);
+            btn.addEventListener('mouseenter', function () { schedulePreview(p.color); });
+            btn.addEventListener('mouseleave', function () { schedulePreview(selected); });
+            btn.addEventListener('click', function () { selectColor(p.color, false); });
+            grid.appendChild(btn);
+            swatchEls.push({ el: btn, color: p.color });
+        });
 
-        let color;
-        if (input.trim() === '') {
-            // 留空 => 清空背景色，不覆盖
-            color = '';
-        } else {
-            color = parseColor(input);
-            if (!color) {
+        function markSelected() {
+            swatchEls.forEach(function (s) {
+                if ((s.color || '') === selected) s.el.classList.add('sel');
+                else s.el.classList.remove('sel');
+            });
+        }
+
+        function setHint(text, isErr) {
+            hintEl.textContent = text;
+            if (isErr) hintEl.classList.add('err');
+            else hintEl.classList.remove('err');
+        }
+
+        function schedulePreview(color) {
+            if (panelPreviewTimer) clearTimeout(panelPreviewTimer);
+            panelPreviewTimer = setTimeout(function () {
+                panelPreviewTimer = null;
+                previewBg(color);
+            }, 120);
+        }
+
+        function selectColor(color, keepInput) {
+            selected = color || '';
+            if (!keepInput) hexInput.value = selected;
+            if (/^#[0-9a-f]{6}$/i.test(selected)) picker.value = selected;
+            hexInput.classList.remove('err');
+            markSelected();
+            setHint(selected ? ('预览中：' + selected + '，点「应用」保存')
+                             : '预览中：默认（自动算法），点「应用」保存');
+            schedulePreview(selected);
+        }
+
+        function closePanel(save) {
+            if (panelPreviewTimer) { clearTimeout(panelPreviewTimer); panelPreviewTimer = null; }
+            document.removeEventListener('keydown', onDocKey, true);
+            if (save) {
+                customBg = selected;
+                GM_setValue(bgStorageKey, customBg);
+                updateMenu();
+            }
+            if (host.parentNode) host.parentNode.removeChild(host);
+            applyTheme();
+            if (save) {
                 try {
                     GM_notification({
-                        text: '❌ 无法识别的颜色：' + input + '\n可试试：GitHub暗色 / 蓝灰 / #0d1117',
+                        text: customBg ? ('🎨 背景色已全局设为 ' + customBg) : '🎨 背景色已清空（使用默认算法）',
                         title: '深色模式切换器',
-                        timeout: 3500,
+                        timeout: 2000,
                     });
                 } catch (e) {}
-                return;
             }
         }
 
-        customBg = color;
-        GM_setValue(bgStorageKey, color);
-
-        if (enabled) {
-            try {
-                DarkReader.disable();
-            } catch (e) {}
-            DarkReader.enable(buildOptions());
+        function onDocKey(e) {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closePanel(false);
+            }
         }
 
-        updateMenu();
-        try {
-            GM_notification({
-                text: color ? ('🎨 背景色已全局设为 ' + color) : '🎨 背景色已清空（使用默认算法）',
-                title: '深色模式切换器',
-                timeout: 2000,
-            });
-        } catch (e) {}
+        // 初始化状态
+        hexInput.value = selected;
+        picker.value = /^#[0-9a-f]{6}$/i.test(selected) ? selected : '#0d1117';
+        markSelected();
+
+        picker.addEventListener('input', function () {
+            selectColor(picker.value, true);
+        });
+
+        hexInput.addEventListener('input', function () {
+            var v = hexInput.value.trim();
+            if (v === '') {
+                hexInput.classList.remove('err');
+                setHint('留空只是不输入；想恢复默认请点「恢复默认」');
+                return;
+            }
+            var c = parseColor(v);
+            if (c) {
+                selectColor(c, true);
+            } else {
+                hexInput.classList.add('err');
+                setHint('无法识别：' + v + '（支持 #hex / rgb() / hsl() / 中文色名）', true);
+            }
+        });
+
+        hexInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                closePanel(true);
+            }
+        });
+
+        panel.querySelector('#db-reset').addEventListener('click', function () {
+            selectColor('', false);
+        });
+        panel.querySelector('#db-cancel').addEventListener('click', function () { closePanel(false); });
+        panel.querySelector('#db-close').addEventListener('click', function () { closePanel(false); });
+        panel.querySelector('#db-apply').addEventListener('click', function () { closePanel(true); });
+
+        document.addEventListener('keydown', onDocKey, true);
+        (document.body || document.documentElement).appendChild(host);
+        hexInput.focus();
     }
 
     // ============================================================
@@ -380,7 +549,7 @@
         const bgLabel = customBg ? customBg : '默认';
         bgMenuCommandId = GM_registerMenuCommand(
             `🎨 设置背景色（当前 ${bgLabel}，全局）`,
-            promptBackgroundColor
+            openColorPanel
         );
     }
 
@@ -413,7 +582,7 @@
                 changed = true;
             }
             if (changed) {
-                enabled ? DarkReader.enable(buildOptions()) : DarkReader.disable();
+                applyTheme();
                 updateMenu();
             }
         }
@@ -438,7 +607,7 @@
                 changed = true;
             }
             if (changed) {
-                enabled ? DarkReader.enable(buildOptions()) : DarkReader.disable();
+                applyTheme();
                 updateMenu();
             }
         }
@@ -446,6 +615,7 @@
 
     window.__darkMode = {
         toggle: toggleDarkMode,
+        openPanel: openColorPanel,
         status: () => enabled,
         getBg: () => customBg,
         setBg: (input) => {
@@ -456,10 +626,7 @@
                 if (c) customBg = c;
             }
             GM_setValue(bgStorageKey, customBg);
-            if (enabled) {
-                DarkReader.disable();
-                DarkReader.enable(buildOptions());
-            }
+            applyTheme();
             updateMenu();
             return customBg;
         },
